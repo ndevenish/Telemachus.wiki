@@ -2,8 +2,9 @@
 
 It is possible to add your own API strings to Telemachus, easily allowing data to be accessed from your mod via any Telemachus interface. This can be done without adding any explicit dependency on your mod e.g. your users will not need to have Telemachus installed.
 
-To do so, two steps need to be followed:
+To do so, these steps need to be followed:
 * Create a class with a certain interface
+* Return function delegates to handle particular API strings
 * Pass an instance of the class to Telemachus via reflection
 
 ## Class Instance
@@ -45,23 +46,47 @@ public class TelemachusSamplePlugin
     }
 }
 ```
-Whereupon requesting data from the API, say, `http://localhost:8085/telemachus/datalink?a=plugin.available&b=plugin.somevalue` returns:
+Whereupon once registered, requesting data from the API, say, `http://localhost:8085/telemachus/datalink?a=plugin.available&b=plugin.somevalue` returns:
 
     {"a":true,"b":"plugin.somevalue"}
 
-## Registration via Reflection
-
-To do so, use reflection to register a class instance:
+## API Function form
+As shown in the example above, your API handling functions should be of the following form:
 
 ```c#
-var myPlugin = //[Create an instance of your plugin class here]
+    private object PluginIsAvailable(Vessel v, string[] args)
+    {
+        return true;
+    }
+```
+Where:
+* **Vessel v** is a reference to the vessel being evaluated. Currently, this is always the active vessel, although this may change in the future as Telemachus is expanded.
+* **string[] args** are any arguments passed to the API string in string form, as in `plugin.apiWiithParam[2,"some"]`. If no arguments were passed, this will be an empty array.
+
+As far as return values go, it should be easily serializable - at the moment, what this means in practice is something that can be processed by [SimpleJSON](https://github.com/facebook-csharp-sdk/simple-json)'s default serialization strategy e.g. Dictionaries, Enumerables (potentially nested) but ultimately plain types (int, string, bool, double etc), and potentially POD classes. Binary data is not treated differently, but this is planned to change in the future.
+
+## Registration via Reflection
+
+Your class instance also needs to be registered, but you probably do not want to make an explicit dependency on Telemachus. To do so, use reflection to register a class instance, like this:
+
+```c#
+Action unloader = null;
+var myPluginInstance = new TelemachusSamplePlugin();
 try {
-    var unloader = (Action)AssemblyLoader.loadedAssemblies.First(x => x.name == "Telemachus").assembly
+    unloader = (Action)AssemblyLoader.loadedAssemblies.First(x => x.name == "Telemachus").assembly
         .GetType("Telemachus.PluginRegistration")
         .GetMethod("Register")
-        .Invoke(null, new[] { myPlugin }); // <- Your plugin class is inserted here
+        .Invoke(null, new[] { myPluginInstance }); // <- Your plugin class is inserted here
 } catch (NullReferenceException)
 {
     // The registration failed; Telemachus probably isn't installed.
+} catch (TargetInvocationException ex)
+{
+    // The registration failed, possibly due to the plugin form. ex.InnerException has the details
 }
 ```
+The single return value from invoking this function is an Action delegate, to be used if you wish to Deregister your API. This can be stored if you wish, and simply be invoked by:
+
+    unloader();
+
+Which will remove your plugin from the API chain, and remove all existing handlers that your plugin has returned. You could then, e.g. re-register your plugin class to completely refresh your API handlers.
