@@ -4,8 +4,8 @@ It is possible to add your own API strings to Telemachus, easily allowing data t
 
 To do so, these steps need to be followed:
 * Create a class with a certain interface
+* Pass an instance of the class to Telemachus
 * Return function delegates to handle particular API strings
-* Pass an instance of the class to Telemachus via reflection
 
 ## Class Instance
 
@@ -50,7 +50,7 @@ Whereupon once registered, requesting data from the API, say, `http://localhost:
 
     {"a":true,"b":"plugin.somevalue"}
 
-## API Function form
+### API Function form
 As shown in the example above, your API handling functions should be of the following form:
 
 ```c#
@@ -65,10 +65,40 @@ Where:
 
 As far as return values go, it should be easily serializable - at the moment, what this means in practice is something that can be processed by [SimpleJSON](https://github.com/facebook-csharp-sdk/simple-json)'s default serialization strategy e.g. Dictionaries, Enumerables (potentially nested) but ultimately plain types (int, string, bool, double etc), and potentially POD classes. Binary data is not treated differently, but this is planned to change in the future.
 
-## Registration via Reflection
+### Optional Interfaces
+In addition, there is an optional interface that your class can adhere to:
+```c#
+public interface IDeregisterableTelemachusPlugin : IMinimalTelemachusPlugin
+{
+    Action Deregister { set; }
+}
+```
+If this property, `Deregister` exists on your instance, then it will be set to a one-shot action that through calling e.g. `this.Deregister()` will remove your plugin from the API chain via, and remove all existing handlers that your plugin has returned. You could then, e.g. re-register your plugin class to completely refresh your API handlers.
 
-Your class instance also needs to be registered, but you probably do not want to make an explicit dependency on Telemachus. To do so, use reflection to register a class instance, like this:
+Again, you do not *need* to explicitly inherit from this (though it won't hurt), it is evaluated upon submission via reflection.
 
+## Plugin Registration
+
+Your class instance also needs to be registered, but you probably do not want to make an explicit dependency on Telemachus. There are two ways to do so, depending on whether you want to use 'Magic' or Reflection.
+
+### Magic
+
+Simply place a public static property on any of your instances of `MonoBehaviour` like so:
+```c#
+class MyMod : MonoBehaviour {
+    public static Action<object> TelemachusPluginRegister { set; }
+}
+```
+And upon loading, Telemachus will look for all `MonoBehaviour` classes with that signature property, and set the property to a plugin registration function. The property must be settable, but if the property is also gettable by Telemachus then it will ensure that it does not overwrite any existing value - it will leave non-null properties alone.
+
+Once this is set, you can register your plugin via passing an instance of your plugin class to the registration action, e.g.
+```c#
+var myPlugin = new TelemachusSamplePlugin();
+MyMod.TelemachusPluginRegister(myPlugin);
+```
+
+### Reflection
+If you don't want to, or cannot use the above method, then you must register your plugin instance via reflection, as in the following sample:
 ```c#
 using System.Linq;
 
@@ -77,10 +107,10 @@ using System.Linq;
 Action unloader = null;
 var myPluginInstance = new TelemachusSamplePlugin();
 try {
-    unloader = (Action)AssemblyLoader.loadedAssemblies.First(x => x.name == "Telemachus").assembly
+    AssemblyLoader.loadedAssemblies.First(x => x.name == "Telemachus").assembly
         .GetType("Telemachus.PluginRegistration")
         .GetMethod("Register")
-        .Invoke(null, new[] { myPluginInstance }); // <- Your plugin class is inserted here
+        .Invoke(null, new[] { myPluginInstance });
 } catch (NullReferenceException)
 {
     // The registration failed; Telemachus probably isn't installed.
@@ -89,8 +119,3 @@ try {
     // The registration failed, possibly due to the plugin form. ex.InnerException has the details
 }
 ```
-The single return value from invoking this function is an Action delegate, to be used if you wish to Deregister your API. This can be stored if you wish, and simply be invoked by:
-
-    unloader();
-
-Which will remove your plugin from the API chain, and remove all existing handlers that your plugin has returned. You could then, e.g. re-register your plugin class to completely refresh your API handlers.
