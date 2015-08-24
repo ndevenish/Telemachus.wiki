@@ -80,7 +80,7 @@ try {
 } catch (NullReferenceException)
 {
     // The registration failed; Telemachus probably isn't installed.
-} catch (TargetInvocationException ex)
+} catch (System.Reflection.TargetInvocationException ex)
 {
     // The registration failed, possibly due to the plugin form. ex.InnerException has the details
 }
