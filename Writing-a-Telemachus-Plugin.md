@@ -70,6 +70,10 @@ As far as return values go, it should be easily serializable - at the moment, wh
 Your class instance also needs to be registered, but you probably do not want to make an explicit dependency on Telemachus. To do so, use reflection to register a class instance, like this:
 
 ```c#
+using System.Linq;
+
+...
+
 Action unloader = null;
 var myPluginInstance = new TelemachusSamplePlugin();
 try {
